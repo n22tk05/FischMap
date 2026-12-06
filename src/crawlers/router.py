@@ -1,51 +1,21 @@
 import asyncio
 import inspect
-import sys
 from pathlib import Path
 from typing import Callable
 from urllib.parse import urljoin
 from bs4 import BeautifulSoup
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-if str(ROOT_DIR) not in sys.path:
-    sys.path.insert(0, str(ROOT_DIR))
+from src.config import BASE_URL, DATA_DIR, NAVIGATOR
+from src.core.client import build_api_url, fetch_wiki_api_soup
+from src.core.storage import save_urls
+from src.crawlers.fish import fish_soup
+from src.crawlers.location import location_soup
 
-from crawl.browser import build_api_url, fetch_wiki_api_soup
-from crawl.fisch import fish_soup
-from crawl.location import location_soup
-
-BASE_URL = "https://fischipedia.org"
 MAIN_API_URL = build_api_url("Fisch_Wiki")
-NAVIGATOR = [
-    "Fish",
-    "Fishing_Rods",
-    "Bait",
-    "Guide",
-    "Mutations",
-    "Spears",
-    "Harpoon_Guns",
-    "Locations",
-    "Boats",
-    "Events",
-    "Weather",
-    "NPCs",
-    "Shop",
-    "Items",
-    "Codes",
-    "Enchanting",
-    "Badges",
-    "Companions",
-    "Status_Effects",
-    "Bobbers",
-    "Titles",
-    "Lanterns",
-    "Skins",
-    "Emotes",
-]
 
-PARSERS: dict[str, tuple[Callable[[BeautifulSoup], list[dict]], str]] = {
-    "Fish": (fish_soup, "fish"),
-    "Locations": (location_soup, "locations"),
+PARSERS: dict[str, Callable[[BeautifulSoup], object]] = {
+    "Fish": fish_soup,
+    "Locations": location_soup,
 }
 
 
@@ -67,12 +37,10 @@ async def get_all_urls() -> list[str]:
     return list(found_urls.keys())
 
 
-async def export_urls(output_path: str | Path = "data/urls.txt") -> list[str]:
+async def export_urls(output_path: str | Path = DATA_DIR / "urls.txt") -> list[str]:
     """Fetch NAVIGATOR-filtered URLs and write them to a .txt file."""
     urls = await get_all_urls()
-    out_file = Path(output_path)
-    out_file.parent.mkdir(parents=True, exist_ok=True)
-    out_file.write_text("\n".join(urls) + ("\n" if urls else ""), encoding="utf-8")
+    out_file = save_urls(urls, output_path)
     print(f"Extracted {len(urls)} NAVIGATOR URLs -> {out_file}")
     return urls
 
@@ -83,8 +51,7 @@ async def _process_route(url: str, semaphore: asyncio.Semaphore) -> None:
     async with semaphore:
         soup = await fetch_wiki_api_soup(api_url)
     if slug in PARSERS:
-        parser, out_name = PARSERS[slug]
-        res = parser(soup)
+        res = PARSERS[slug](soup)
         if inspect.isawaitable(res):
             await res
 
@@ -94,7 +61,3 @@ async def router() -> None:
     urls = await export_urls()
     semaphore = asyncio.Semaphore(4)
     await asyncio.gather(*(_process_route(url, semaphore) for url in urls))
-
-
-if __name__ == "__main__":
-    asyncio.run(router())

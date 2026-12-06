@@ -3,14 +3,11 @@ import http.cookiejar
 import json
 import os
 import urllib.request
-from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from bs4 import BeautifulSoup
 
-API_URL = "https://fischipedia.org/w/api.php"
-USER_AGENT = "FischMap/1.0 (https://github.com/n22tk05/FischMap)"
-COOKIE_FILE = Path(__file__).resolve().parent.parent / "data" / "cookies.txt"
+from src.config import API_URL, COOKIE_FILE, USER_AGENT
 
 _COOKIE_JAR = http.cookiejar.MozillaCookieJar(str(COOKIE_FILE))
 if COOKIE_FILE.is_file():
