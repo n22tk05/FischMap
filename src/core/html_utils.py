@@ -35,24 +35,33 @@ def parse_span(el: Tag, default: int = 1) -> dict[str, int]:
 
 
 def parse_html_table(table: Tag | None) -> dict:
-    """Parse an HTML table with rowspan/colspan expansion in tbody."""
+    """Parse an HTML table (including MediaWiki location-fish-table) with rowspan/colspan support."""
     if table is None:
         return {}
+
+    for hidden in table.select(".ext-floatingui-content, .sortkey, [aria-hidden='true'], [style*='display:none'], [style*='display: none']"):
+        hidden.decompose()
 
     caption_el = table.find("caption")
     name = caption_el.get_text(" ", strip=True) if caption_el else ""
     headings: list[dict] = []
     body_content: list[dict[str, str]] = []
 
+    body = table.find("tbody") or table
     header_els = table.find_all(attrs={"role": "columnheader"}) or table.select("thead tr:last-child th")
+    if not header_els:
+        th_rows = [tr for tr in body.find_all("tr") if tr.find("th") and not tr.find("td")]
+        if th_rows:
+            header_els = th_rows[-1].find_all("th")
+
     for heading in header_els:
+        text = heading.get_text("", strip=True) if heading.find("br") else heading.get_text(" ", strip=True)
         headings.append({
-            "heading": heading.get_text(" ", strip=True),
+            "heading": text,
             "span": parse_span(heading),
         })
 
     col_names = [h["heading"] for h in headings]
-    body = table.find("tbody") or table
     pending: dict[int, tuple[str, int]] = {}  # col_idx -> (value, remaining_rows)
 
     for row in body.find_all("tr"):
@@ -77,6 +86,8 @@ def parse_html_table(table: Tag | None) -> dict:
         for cell in cells:
             col_idx = fill_pending(col_idx)
             val = cell.get_text(" ", strip=True)
+            if val in ("-", "—", "None"):
+                val = ""
             span = parse_span(cell)
 
             for offset in range(span["colspan"]):
@@ -133,6 +144,10 @@ def extract_section_elements(heading: Tag) -> dict:
                     text = sibling.get_text(" ", strip=True)
                     if text:
                         result.setdefault("Description", []).append(text)
+        elif has_class(sibling, "location-fish-table") or has_class(sibling, "fish-table"):
+            table = parse_html_table(sibling)
+            if table:
+                result.setdefault("Tables", []).append(table)
         elif has_class(sibling, "content-table-wrapper"):
             table = parse_html_table(sibling.find(class_="content-table"))
             if table:

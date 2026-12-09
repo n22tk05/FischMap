@@ -82,6 +82,42 @@ def location_detail_soup(soup: BeautifulSoup) -> dict[str, object]:
     }
 
 
+def _format_table(table: dict) -> dict[str, object]:
+    """Strip redundant heading metadata and group fish-table rows into Preferences & AvgValue."""
+    name = str(table.get("name") or "").strip()
+    rows = table.get("rows") or []
+    if not rows:
+        return {"Name": name, "Rows": []}
+
+    pref_keys = ("Weather", "Time", "Season", "Bait")
+    val_keys = ("C$/kg", "Kg", "C$")
+
+    sample_keys = set(rows[0].keys()) if isinstance(rows[0], dict) else set()
+    is_fish_table = bool(sample_keys & set(pref_keys)) and bool(sample_keys & set(val_keys))
+
+    if not is_fish_table:
+        return {"Name": name, "Rows": rows}
+
+    formatted_fish: list[dict[str, object]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        item = dict(row)
+        fish_entry: dict[str, object] = {
+            "Name": item.pop("Name", ""),
+            "Preferences": {k: item.pop(k, "") for k in pref_keys},
+            "AvgValue": {k: item.pop(k, "") for k in val_keys},
+        }
+        if item:
+            fish_entry.update(item)
+        formatted_fish.append(fish_entry)
+
+    return {
+        "Name": name,
+        "Fish": formatted_fish,
+    }
+
+
 def format_location_json(data: dict | None, link: str = "") -> dict[str, object] | None:
     """Filter empty entries and map raw location detail into structured JSON schema."""
     if not data:
@@ -118,7 +154,7 @@ def format_location_json(data: dict | None, link: str = "") -> dict[str, object]
         if images:
             entry["Image"] = images
         if tables:
-            entry["Tables"] = tables
+            entry["Tables"] = [_format_table(t) for t in tables if isinstance(t, dict)]
 
         joined_desc = " ".join(descs).lower()
         if "fish can be caught" in joined_desc or tables:
